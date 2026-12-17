@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>MEMORY LOG</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --fg: #111111;
+      --muted: #888888;
+      --border: #e0e0e0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Courier New', Courier, monospace, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      max-width: 450px;
+      margin: 0 auto;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px 90px;
+      overscroll-behavior-y: none;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1.5px solid var(--fg);
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 16px; letter-spacing: 0.08em; font-weight: bold; }
+    .bt-btn {
+      font-family: inherit;
+      font-size: 12px;
+      padding: 8px 14px;
+      background: transparent;
+      border: 1px solid var(--fg);
+      color: var(--fg);
+      cursor: pointer;
+    }
+    .bt-btn:active { opacity: 0.5; }
+    .bt-btn.connected { background: var(--fg); color: var(--bg); }
+
+    .status-bar {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    #statusText {
+      word-break: break-all;
+    }
+    .settings-toggle { text-decoration: underline; cursor: pointer; flex-shrink: 0; }
+    .settings-panel {
+      display: none;
+      background: #f7f7f7;
+      padding: 12px;
+      margin-bottom: 16px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+    }
+    .settings-panel.open { display: block; }
+    .setting-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .setting-row:last-child { margin-bottom: 0; }
+
+    .log-list { list-style: none; flex: 1; }
+    .empty-state {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 60px;
+      line-height: 1.8;
+    }
+    .log-item {
+      border-bottom: 1px dashed var(--border);
+      padding: 16px 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .log-item:active { background: #f0f0f0; }
+    .log-item.printed { color: var(--muted); }
+    .log-meta { display: flex; flex-direction: column; gap: 4px; }
+    .log-date { font-size: 14px; font-weight: bold; letter-spacing: 0.03em; }
+    .log-loc { font-size: 12px; color: var(--muted); }
+    .log-badge {
+      font-size: 11px;
+      padding: 4px 8px;
+      border: 1px solid var(--fg);
+    }
+    .log-item.printed .log-badge {
+      border-color: var(--border);
+      color: var(--muted);
+    }
+
+    .bottom-bar {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: rgba(255,255,255,0.95);
+      border-top: 1px solid var(--border);
+      padding: 14px 16px;
+      display: flex;
+      justify-content: center;
+      z-index: 10;
+    }
+    .capture-label {
+      width: 100%;
+      max-width: 418px;
+      background: var(--fg);
+      color: var(--bg);
+      text-align: center;
+      padding: 14px;
+      font-size: 14px;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      display: block;
+    }
+    #cameraInput { display: none; }
+
+    /* Tinder風 下スワイプ印刷オーバーレイ */
+    .swipe-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.96);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .swipe-overlay.active { display: flex; }
+
+    .swipe-close {
+      position: absolute;
+      top: 24px;
+      right: 20px;
+      font-family: inherit;
+      font-size: 13px;
+      background: none;
+      border: 1px solid var(--fg);
+      color: var(--fg);
+      padding: 6px 12px;
+      cursor: pointer;
+      z-index: 110;
+    }
+
+    .swipe-card {
+      width: min(82vw, 340px);
+      max-height: 62vh;
+      background: #fff;
+      border: 1px solid var(--fg);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.12);
+      padding: 8px;
+      cursor: grab;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      will-change: transform, opacity;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    .swipe-card.dragging {
+      cursor: grabbing;
+      transition: none;
+    }
+    .swipe-card.fly-out {
+      transition: transform 0.42s cubic-bezier(0.4, 0, 1, 1), opacity 0.38s ease;
+      transform: translate3d(0, 115vh, 0) scale(0.92) !important;
+      opacity: 0;
+    }
+    .swipe-card img {
+      width: 100%;
+      max-height: calc(62vh - 18px);
+      object-fit: contain;
+      display: block;
+      pointer-events: none;
+      -webkit-user-drag: none;
+    }
+
+    .swipe-hint {
+      margin-top: 28px;
+      text-align: center;
+      color: var(--fg);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      pointer-events: none;
+    }
+    .swipe-hint-text {
+      font-size: 14px;
+      letter-spacing: 0.08em;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    .swipe-arrow {
+      font-size: 28px;
+      line-height: 1;
+      display: inline-block;
+      animation: bounceDown 1.4s ease-in-out infinite;
+    }
+    @keyframes bounceDown {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(9px); }
+    }
+
+    .printing-toast {
+      position: fixed;
+      bottom: 84px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--fg);
+      color: var(--bg);
+      padding: 10px 18px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      display: none;
+      z-index: 120;
+      white-space: nowrap;
+    }
+    .printing-toast.active { display: block; }
+
+    #hiddenCanvas { display: none; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>MEMORY LOG</h1>
+    <button type="button" id="connectBtn" class="bt-btn">○ PRINTER</button>
+  </header>
+
+  <div class="status-bar">
+    <span id="statusText">プリンタ未接続</span>
+    <span class="settings-toggle" id="settingsToggle">印字調整</span>
+  </div>
+
+  <div class="settings-panel" id="settingsPanel">
+    <div class="setting-row">
+      <label>1回の連続行数 (ブロック高):</label>
+      <select id="blockLines">
+        <option value="24">24行 (電源落ち防止優先)</option>
+        <option value="48" selected>48行 (バランス推奨)</option>
+        <option value="96">96行 (横縞極小)</option>
+      </select>
+    </div>
+    <div class="setting-row">
+      <label>1行ごとの送り間隔:</label>
+      <select id="lineDelay">
+        <option value="8">8ms (高速)</option>
+        <option value="12" selected>12ms (標準)</option>
+        <option value="18">18ms (ゆっくり・安定)</option>
+      </select>
+    </div>
+    <div class="setting-row">
+      <label>黒ドットのピーク電力制限:</label>
+      <select id="maxBlackRatio">
+        <option value="0.35" selected>強め (バッテリー保護・推奨)</option>
+        <option value="0.50">標準</option>
+        <option value="1.0">制限なし</option>
+      </select>
+    </div>
+  </div>
+
+  <ul class="log-list" id="logList"></ul>
+
+  <div class="bottom-bar">
+    <label for="cameraInput" class="capture-label">+ CAPTURE</label>
+    <input type="file" id="cameraInput" accept="image/*">
+  </div>
+
+  <!-- Tinder風・下スワイプ印刷画面 -->
+  <div class="swipe-overlay" id="swipeOverlay">
+    <button type="button" class="swipe-close" id="swipeCloseBtn">閉じる</button>
+    <div class="swipe-card" id="swipeCard">
+      <img id="swipePreviewImg" src="" alt="印刷する画像">
+    </div>
+    <div class="swipe-hint" id="swipeHint">
+      <div class="swipe-hint-text">下にスワイプで印刷</div>
+      <div class="swipe-arrow">↓</div>
+    </div>
+  </div>
+
+  <div class="printing-toast" id="printingToast">印刷中... 0%</div>
+
+  <canvas id="hiddenCanvas" width="384" height="384"></canvas>
+
+<script>
+  const STORAGE_KEY = 'receipt_memory_logs_v3';
+  const EXPIRY_MS = 24 * 60 * 60 * 1000;
+
+  let printCharacteristic = null;
+  let logs = [];
+  let pendingLog = null;
+  let isPrinting = false;
+
+  const SERVICE_UUIDS = [
+    '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000ae30-0000-1000-8000-00805f9b34fb',
+    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+    '000018f0-0000-1000-8000-00805f9b34fb'
+  ];
+  const WRITE_UUIDS = [
+    '0000ff02-0000-1000-8000-00805f9b34fb',
+    '0000ae01-0000-1000-8000-00805f9b34fb',
+    '49535343-8841-43f4-a8d4-ecbe34729bb3',
+    '00002af1-0000-1000-8000-00805f9b34fb'
+  ];
+
+  const logListEl = document.getElementById('logList');
+  const statusText = document.getElementById('statusText');
+  const connectBtn = document.getElementById('connectBtn');
+  const cameraInput = document.getElementById('cameraInput');
+  const swipeOverlay = document.getElementById('swipeOverlay');
+  const swipeCard = document.getElementById('swipeCard');
+  const swipePreviewImg = document.getElementById('swipePreviewImg');
+  const swipeHint = document.getElementById('swipeHint');
+  const swipeCloseBtn = document.getElementById('swipeCloseBtn');
+  const printingToast = document.getElementById('printingToast');
+  const canvas = document.getElementById('hiddenCanvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+  document.getElementById('settingsToggle').addEventListener('click', () => {
+    document.getElementById('settingsPanel').classList.toggle('open');
+  });
+
+  function loadAndCleanLogs() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      logs = raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      logs = [];
+    }
+    const now = Date.now();
+    const beforeCount = logs.length;
+    logs = logs.filter(item => {
+      if (!item.printedAt) return true;
+      return (now - item.printedAt) < EXPIRY_MS;
+    });
+    if (logs.length !== beforeCount) saveLogs();
+    renderLogs();
+  }
+
+  function saveLogs() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+    } catch (e) {
+      alert('保存容量の上限に達しました。');
+    }
+  }
+
+  function formatRemainingTime(printedAt) {
+    const remainMs = Math.max(0, EXPIRY_MS - (Date.now() - printedAt));
+    const hours = Math.floor(remainMs / (1000 * 60 * 60));
+    const mins = Math.floor((remainMs % (1000 * 60 * 60)) / (1000 * 60));
+    return `${hours}h ${mins}m`;
+  }
+
+  function renderLogs() {
+    logListEl.innerHTML = '';
+    if (logs.length === 0) {
+      logListEl.innerHTML = '<li class="empty-state">NO MEMORIES</li>';
+      return;
+    }
+
+    logs.forEach((item, index) => {
+      const li = document.createElement('li');
+      li.className = 'log-item' + (item.printedAt ? ' printed' : '');
+      const badgeText = item.printedAt ? formatRemainingTime(item.printedAt) : '●';
+
+      li.innerHTML = `
+        <div class="log-meta">
+          <span class="log-date">#${String(logs.length - index).padStart(2, '0')}  ${item.dateStr}</span>
+          <span class="log-loc">${item.locationStr}</span>
+        </div>
+        <span class="log-badge">${badgeText}</span>
+      `;
+      // リストから開き直す場合もディザなしの元画像を表示
+      li.addEventListener('click', () => openSwipeView(item, item.originalDataUrl || item.imageDataUrl));
+      logListEl.appendChild(li);
+    });
+  }
+
+  cameraInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const previewUrl = await readFileAsDataURL(file);
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}.${String(now.getMonth()+1).padStart(2,'0')}.${String(now.getDate()).padStart(2,'0')} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+
+    const newItem = {
+      id: 'mem_' + Date.now(),
+      dateStr,
+      locationStr: '場所を取得中...',
+      originalDataUrl: null, // プレビュー用の軽量カラー画像（ディザなし）
+      imageDataUrl: null,    // 印刷用の白黒ディザリング画像
+      printedAt: null
+    };
+
+    // プレビューは元の写真（ディザ加工なし）をそのまま表示
+    openSwipeView(newItem, previewUrl);
+    cameraInput.value = '';
+
+    const [locationStr, processed] = await Promise.all([
+      getTownNameFree(),
+      processImage(file)
+    ]);
+
+    newItem.locationStr = locationStr;
+    newItem.originalDataUrl = processed.originalDataUrl;
+    newItem.imageDataUrl = processed.ditheredDataUrl;
+    logs.unshift(newItem);
+    saveLogs();
+    renderLogs();
+  });
+
+  function readFileAsDataURL(file) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (e) => resolve(e.target.result);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openSwipeView(item, displaySrc) {
+    pendingLog = item;
+    swipePreviewImg.src = displaySrc;
+    swipeCard.classList.remove('dragging', 'fly-out');
+    swipeCard.style.transform = 'translate3d(0, 0, 0)';
+    swipeCard.style.opacity = '1';
+    swipeHint.style.opacity = '1';
+    swipeOverlay.classList.add('active');
+  }
+
+  function closeSwipeView() {
+    swipeOverlay.classList.remove('active');
+    swipeCard.classList.remove('dragging', 'fly-out');
+    swipeCard.style.transform = 'translate3d(0, 0, 0)';
+    swipeHint.style.opacity = '1';
+    pendingLog = null;
+  }
+
+  swipeCloseBtn.addEventListener('click', closeSwipeView);
+
+  // --- 下方向スワイプ制御 ---
+  let isDragging = false;
+  let startY = 0;
+  let currentDeltaY = 0;
+  const SWIPE_THRESHOLD = 110;
+
+  swipeCard.addEventListener('pointerdown', (e) => {
+    if (isPrinting) return;
+    isDragging = true;
+    startY = e.clientY;
+    currentDeltaY = 0;
+    swipeCard.classList.add('dragging');
+    swipeCard.setPointerCapture(e.pointerId);
+  });
+
+  swipeCard.addEventListener('pointermove', (e) => {
+    if (!isDragging) return;
+    const rawDelta = e.clientY - startY;
+    currentDeltaY = rawDelta > 0 ? rawDelta : rawDelta * 0.15;
+    const progress = Math.min(1, Math.max(0, currentDeltaY / SWIPE_THRESHOLD));
+
+    swipeCard.style.transform = `translate3d(0, ${currentDeltaY}px, 0) scale(${1 - progress * 0.05})`;
+    swipeHint.style.opacity = String(Math.max(0, 1 - progress * 1.2));
+  });
+
+  function handleSwipeEnd() {
+    if (!isDragging) return;
+    isDragging = false;
+    swipeCard.classList.remove('dragging');
+
+    if (currentDeltaY >= SWIPE_THRESHOLD && pendingLog) {
+      if (!printCharacteristic) {
+        swipeCard.style.transform = 'translate3d(0, 0, 0)';
+        swipeHint.style.opacity = '1';
+        alert('先に右上の「○ PRINTER」からプリンタに接続してください。');
+        return;
+      }
+
+      const targetItem = pendingLog;
+      swipeCard.classList.add('fly-out');
+      swipeHint.style.opacity = '0';
+
+      startPrinting(targetItem);
+
+      setTimeout(() => {
+        closeSwipeView();
+      }, 420);
+    } else {
+      swipeCard.style.transform = 'translate3d(0, 0, 0)';
+      swipeHint.style.opacity = '1';
+    }
+    currentDeltaY = 0;
+  }
+
+  swipeCard.addEventListener('pointerup', handleSwipeEnd);
+  swipeCard.addEventListener('pointercancel', handleSwipeEnd);
+
+  function getTownNameFree() {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation) {
+        resolve('場所情報なし');
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          try {
+            const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&accept-language=ja`;
+            const res = await fetch(url);
+            const data = await res.json();
+            if (data && data.address) {
+              const a = data.address;
+              const city = a.city || a.ward || a.town || a.village || a.county || '';
+              const suburb = a.suburb || a.city_district || '';
+              const quarter = a.quarter || a.neighbourhood || a.road || '';
+              const full = [city, suburb, quarter].filter(Boolean).join(' ');
+              resolve(full || data.display_name.split(',')[0] || '不明なエリア');
+              return;
+            }
+          } catch (e) {
+            try {
+              const fallbackUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=ja`;
+              const res2 = await fetch(fallbackUrl);
+              const data2 = await res2.json();
+              const area = [data2.city, data2.locality].filter(Boolean).join(' ');
+              if (area) { resolve(area); return; }
+            } catch (e2) {}
+          }
+          resolve('場所取得エラー');
+        },
+        () => resolve('位置情報オフ'),
+        { timeout: 6000, maximumAge: 60000 }
+      );
+    });
+  }
+
+  // プレビュー用の元カラー画像（縮小版）と、印刷用のディザリング画像を両方生成
+  function processImage(file) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const reader = new FileReader();
+      reader.onload = (e) => { img.src = e.target.result; };
+      img.onload = () => {
+        const targetWidth = 384;
+        const scale = targetWidth / img.width;
+        const targetHeight = Math.ceil((img.height * scale) / 8) * 8;
+
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, targetWidth, targetHeight);
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+        // ディザ加工なしの元カラー画像（localStorage圧迫防止のため軽くJPEG化）
+        const originalDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+        const imgData = ctx.getImageData(0, 0, targetWidth, targetHeight);
+        const data = imgData.data;
+
+        const gray = new Float32Array(targetWidth * targetHeight);
+        for (let i = 0; i < data.length; i += 4) {
+          let lum = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
+          lum = ((lum - 128) * 1.2) + 140;
+          gray[i / 4] = Math.max(0, Math.min(255, lum));
+        }
+
+        for (let y = 0; y < targetHeight; y++) {
+          for (let x = 0; x < targetWidth; x++) {
+            const idx = y * targetWidth + x;
+            const oldPixel = gray[idx];
+            const newPixel = oldPixel < 128 ? 0 : 255;
+            gray[idx] = newPixel;
+            const err = (oldPixel - newPixel) / 8;
+
+            if (x + 1 < targetWidth) gray[idx + 1] += err;
+            if (x + 2 < targetWidth) gray[idx + 2] += err;
+            if (y + 1 < targetHeight) {
+              if (x - 1 >= 0) gray[idx + targetWidth - 1] += err;
+              gray[idx + targetWidth] += err;
+              if (x + 1 < targetWidth) gray[idx + targetWidth + 1] += err;
+            }
+            if (y + 2 < targetHeight) {
+              gray[idx + targetWidth * 2] += err;
+            }
+          }
+        }
+
+        for (let i = 0; i < gray.length; i++) {
+          const v = gray[i] < 128 ? 0 : 255;
+          data[i*4] = v;
+          data[i*4+1] = v;
+          data[i*4+2] = v;
+          data[i*4+3] = 255;
+        }
+        ctx.putImageData(imgData, 0, 0);
+        const ditheredDataUrl = canvas.toDataURL('image/png');
+
+        resolve({ originalDataUrl, ditheredDataUrl });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // --- Bluetooth接続（Chrome & iPhone Bluefy 両対応） ---
+  connectBtn.addEventListener('click', async () => {
+    if (!navigator.bluetooth) {
+      alert('Bluetooth非対応のブラウザです。iPhoneはBluefyアプリ、PCはChromeで開いてください。');
+      return;
+    }
+    try {
+      statusText.textContent = 'プリンタを検索中...';
+      // Bluefyでは filters の namePrefix が効きにくかったり一覧が止まったりすることがあるため
+      // acceptAllDevices は使わず、確実な optionalServices を渡して選択させる
+      const device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'PPS1' }],
+        optionalServices: SERVICE_UUIDS
+      });
+
+      device.addEventListener('gattserverdisconnected', () => {
+        printCharacteristic = null;
+        connectBtn.textContent = '○ PRINTER';
+        connectBtn.classList.remove('connected');
+        statusText.textContent = 'プリンタ切断';
+      });
+
+      statusText.textContent = 'GATT接続中...';
+      const server = await device.gatt.connect();
+
+      // Bluefy対策: 接続直後に少し待つとサービス取得が安定しやすい
+      await new Promise(r => setTimeout(r, 300));
+
+      statusText.textContent = 'サービス探索中...';
+      let foundChar = null;
+
+      // 1) 既知のUUIDを順番に探す
+      for (const sUuid of SERVICE_UUIDS) {
+        try {
+          const service = await server.getPrimaryService(sUuid);
+          for (const wUuid of WRITE_UUIDS) {
+            try {
+              const ch = await service.getCharacteristic(wUuid);
+              if (ch) { foundChar = ch; break; }
+            } catch (e) {}
+          }
+          if (foundChar) break;
+        } catch (e) {}
+      }
+
+      // 2) Bluefyフォールバック: 全サービスから書き込み可能なCharacteristicを探す
+      if (!foundChar && server.getPrimaryServices) {
+        try {
+          const services = await server.getPrimaryServices();
+          for (const svc of services) {
+            try {
+              const chars = await svc.getCharacteristics();
+              for (const ch of chars) {
+                if (ch.properties.writeWithoutResponse || ch.properties.write) {
+                  foundChar = ch;
+                  break;
+                }
+              }
+            } catch (e) {}
+            if (foundChar) break;
+          }
+        } catch (e) {}
+      }
+
+      if (!foundChar) {
+        throw new Error('書き込みUUIDが見つかりません');
+      }
+
+      printCharacteristic = foundChar;
+      connectBtn.textContent = '● PRINTER';
+      connectBtn.classList.add('connected');
+      statusText.textContent = 'プリンタ接続済';
+    } catch (err) {
+      statusText.textContent = '接続エラー: ' + (err && err.message ? err.message : err);
+    }
+  });
+
+  async function writeChunk(uint8Chunk) {
+    if (printCharacteristic.properties.writeWithoutResponse) {
+      await printCharacteristic.writeValueWithoutResponse(uint8Chunk);
+    } else {
+      await printCharacteristic.writeValue(uint8Chunk);
+    }
+  }
+
+  // --- 感熱プリンタ印刷処理（送信時に180度回転） ---
+  async function startPrinting(item) {
+    isPrinting = true;
+    printingToast.classList.add('active');
+    printingToast.textContent = '印刷準備中...';
+
+    let waitCount = 0;
+    while (!item.imageDataUrl && waitCount < 40) {
+      await new Promise(r => setTimeout(r, 100));
+      waitCount++;
+    }
+
+    if (!item.imageDataUrl) {
+      printingToast.textContent = '画像変換エラー';
+      setTimeout(() => printingToast.classList.remove('active'), 2000);
+      isPrinting = false;
+      return;
+    }
+
+    try {
+      await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          canvas.width = img.width;
+          canvas.height = img.height;
+          ctx.save();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          // 元の画像の向きから180度回転して描画
+          ctx.translate(canvas.width / 2, canvas.height / 2);
+          ctx.rotate(Math.PI);
+          ctx.drawImage(img, -canvas.width / 2, -canvas.height / 2);
+          ctx.restore();
+          resolve();
+        };
+        img.src = item.imageDataUrl;
+      });
+
+      const width = canvas.width;
+      const height = canvas.height;
+      const imgData = ctx.getImageData(0, 0, width, height).data;
+      const bytesPerLine = width / 8;
+
+      const maxBlackRatio = parseFloat(document.getElementById('maxBlackRatio').value);
+      const maxBlackDotsPerLine = Math.floor(width * maxBlackRatio);
+
+      const lines = [];
+      for (let y = 0; y < height; y++) {
+        let blackCount = 0;
+        for (let x = 0; x < width; x++) {
+          const idx = (y * width + x) * 4;
+          if (imgData[idx] < 128) blackCount++;
+        }
+
+        const needThinning = blackCount > maxBlackDotsPerLine;
+        const rowBytes = new Uint8Array(bytesPerLine);
+        for (let xByte = 0; xByte < bytesPerLine; xByte++) {
+          let byte = 0;
+          for (let bit = 0; bit < 8; bit++) {
+            const x = xByte * 8 + bit;
+            const idx = (y * width + x) * 4;
+            let isBlack = imgData[idx] < 128;
+            if (isBlack && needThinning && ((x + y) % 2 === 0)) {
+              isBlack = false;
+            }
+            if (isBlack) byte |= (1 << (7 - bit));
+          }
+          rowBytes[xByte] = byte;
+        }
+        lines.push(rowBytes);
+      }
+
+      const blockLines = parseInt(document.getElementById('blockLines').value, 10);
+      const lineDelay = parseInt(document.getElementById('lineDelay').value, 10);
+
+      await writeChunk(new Uint8Array([0x10, 0xff, 0x10, 0x00, 0x01]));
+      await new Promise(r => setTimeout(r, 40));
+      await writeChunk(new Uint8Array([0x10, 0xff, 0xfe, 0x01]));
+      await new Promise(r => setTimeout(r, 40));
+      await writeChunk(new Uint8Array(12));
+      await new Promise(r => setTimeout(r, 40));
+
+      for (let startY = 0; startY < height; startY += blockLines) {
+        const currentBlockHeight = Math.min(blockLines, height - startY);
+        const progress = Math.round((startY / height) * 100);
+        printingToast.textContent = `印刷中... ${progress}%`;
+
+        const headerAndFirstLine = new Uint8Array(8 + bytesPerLine);
+        headerAndFirstLine.set([
+          0x1d, 0x76, 0x30, 0x00,
+          bytesPerLine & 0xff, (bytesPerLine >> 8) & 0xff,
+          currentBlockHeight & 0xff, (currentBlockHeight >> 8) & 0xff
+        ], 0);
+        headerAndFirstLine.set(lines[startY], 8);
+
+        await writeChunk(headerAndFirstLine);
+        await new Promise(r => setTimeout(r, lineDelay));
+
+        for (let offset = 1; offset < currentBlockHeight; offset++) {
+          await writeChunk(lines[startY + offset]);
+          await new Promise(r => setTimeout(r, lineDelay));
+        }
+      }
+
+      await new Promise(r => setTimeout(r, 150));
+      await writeChunk(new Uint8Array([0x1b, 0x4a, 0x40]));
+      await new Promise(r => setTimeout(r, 50));
+      await writeChunk(new Uint8Array([0x10, 0xff, 0xfe, 0x45]));
+
+      if (!item.printedAt) {
+        item.printedAt = Date.now();
+        saveLogs();
+      }
+
+      renderLogs();
+      statusText.textContent = '印刷完了';
+      printingToast.textContent = '印刷完了';
+      setTimeout(() => printingToast.classList.remove('active'), 1800);
+    } catch (err) {
+      statusText.textContent = '印刷エラー: ' + err.message;
+      printingToast.textContent = 'エラー: ' + err.message;
+      setTimeout(() => printingToast.classList.remove('active'), 2500);
+    } finally {
+      isPrinting = false;
+    }
+  }
+
+  loadAndCleanLogs();
+  setInterval(loadAndCleanLogs, 60000);
+</script>
+</body>
+</html>
